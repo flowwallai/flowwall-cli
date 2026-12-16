@@ -15,6 +15,7 @@ describe("Batch manifest engine & CLI --json end-to-end", () => {
   let runNodesCallCount = 0;
   let addNodesSharePrompts: boolean[] = [];
   let estimatedCreditsValue = 0;
+  let recordedToolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
 
   const prevApiKey = process.env.FLOWWALL_API_KEY;
   const prevBaseUrl = process.env.FLOWWALL_BASE_URL;
@@ -24,6 +25,7 @@ describe("Batch manifest engine & CLI --json end-to-end", () => {
     runNodesCallCount = 0;
     addNodesSharePrompts = [];
     estimatedCreditsValue = 0;
+    recordedToolCalls = [];
 
     server = http.createServer(async (req, res) => {
       const reqUrl = new URL(req.url || "/", "http://127.0.0.1");
@@ -33,6 +35,7 @@ describe("Batch manifest engine & CLI --json end-to-end", () => {
         for await (const c of req) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
         const rpc = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         const { name, arguments: args } = rpc.params || {};
+        recordedToolCalls.push({ name: String(name), args: (args || {}) as Record<string, unknown> });
 
         let payload: Record<string, unknown> = {};
         if (name === "get_credit_balance") {
@@ -116,6 +119,20 @@ describe("Batch manifest engine & CLI --json end-to-end", () => {
               },
             ],
           };
+        } else if (name === "get_canvas") {
+          payload = { flow_id: args.flow_id, detail: args.detail || "compact", nodes: [] };
+        } else if (name === "list_skills") {
+          payload = { skills: [{ id: "system:StoryboardScriptSpec", name: "storyboard-script-spec" }], count: 1 };
+        } else if (name === "design_elevenlabs_voice") {
+          payload = { design_id: "des_123", status: "queued" };
+        } else if (name === "get_voice_design_status") {
+          payload = { design_id: args.design_id, status: "completed", previews: [{ audio_url: `${baseUrl}/cdn/v.mp3` }] };
+        } else if (name === "save_designed_voice") {
+          payload = { voice_id: "voice_saved_1", name: args.name };
+        } else if (name === "clone_elevenlabs_voice") {
+          payload = { voice_id: "voice_cloned_1", name: args.name, asset_id: args.asset_id };
+        } else if (name === "import_asset") {
+          payload = { asset_id: "ast_imported_audio", url: args.url, type: "audio" };
         } else if (name === "read_node_output") {
           if (Number(args.offset || 0) === 0) {
             payload = {
@@ -163,6 +180,24 @@ describe("Batch manifest engine & CLI --json end-to-end", () => {
       if (reqUrl.pathname === "/api/v1/account" && req.method === "GET") {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ object: "account", monthly_quota: { monthlyCredits: 1000, remainingCredits: 800 } }));
+        return;
+      }
+
+      if (reqUrl.pathname === "/api/v1/images/layer-split" && req.method === "POST") {
+        res.writeHead(202, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ id: "gen_ls_1", generation_id: "gen_ls_1", status: "queued" }));
+        return;
+      }
+
+      if (reqUrl.pathname === "/api/v1/generations/gen_ls_1" && req.method === "GET") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            id: "gen_ls_1",
+            status: "completed",
+            urls: [`${baseUrl}/cdn/layer_bg.png`, `${baseUrl}/cdn/layer_fg.png`],
+          }),
+        );
         return;
       }
 
@@ -338,5 +373,104 @@ describe("Batch manifest engine & CLI --json end-to-end", () => {
     expect(animJson.content).toBe("// @code-animation v2\nconst META = {};\nfunction render(ctx, t) {}");
     const diskText = await fs.readFile(outAnim, "utf8");
     expect(diskText).toBe(animJson.content);
+  });
+
+  it("matches exact MCP tool schemas for canvas show --full, skills list --query, voices design/save/clone, layer-split --out, and upscale --direct guard", async () => {
+    // 1. canvas show --full -> detail: "full" (never verbose)
+    let cap = captureStdout();
+    let code = await runCli(["node", "flowwall", "canvas", "show", "f_full", "--full", "--json"]);
+    expect(code).toBe(EXIT_CODES.OK);
+    const showCall = recordedToolCalls.find((c) => c.name === "get_canvas");
+    expect(showCall?.args).toEqual({ flow_id: "f_full", detail: "full" });
+
+    // 2. skills list --category storyboard --query 分镜
+    cap = captureStdout();
+    code = await runCli(["node", "flowwall", "skills", "list", "--category", "storyboard", "--query", "分镜", "--json"]);
+    expect(code).toBe(EXIT_CODES.OK);
+    const skillsCall = recordedToolCalls.find((c) => c.name === "list_skills");
+    expect(skillsCall?.args).toEqual({ category: "storyboard", query: "分镜" });
+
+    // 3. voices design requires preview_text, and design-status + save complete the loop
+    cap = captureStdout();
+    code = await runCli(["node", "flowwall", "voices", "design", "--prompt", "Warm cinematic baritone narrator", "--json"]);
+    expect(code).toBe(EXIT_CODES.USAGE);
+    expect(JSON.parse(cap.out()).code).toBe("missing_preview_text");
+
+    cap = captureStdout();
+    code = await runCli([
+      "node",
+      "flowwall",
+      "voices",
+      "design",
+      "--prompt",
+      "Warm cinematic baritone narrator",
+      "--preview-text",
+      "A sufficiently long sample text preview for custom ElevenLabs voice design.",
+      "--json",
+    ]);
+    expect(code).toBe(EXIT_CODES.OK);
+    const designCall = recordedToolCalls.find((c) => c.name === "design_elevenlabs_voice");
+    expect(designCall?.args).toEqual({
+      voice_description: "Warm cinematic baritone narrator",
+      preview_text: "A sufficiently long sample text preview for custom ElevenLabs voice design.",
+    });
+
+    cap = captureStdout();
+    code = await runCli(["node", "flowwall", "voices", "design-status", "des_123", "--json"]);
+    expect(code).toBe(EXIT_CODES.OK);
+
+    cap = captureStdout();
+    code = await runCli(["node", "flowwall", "voices", "save", "des_123", "--name", "NarratorA", "--json"]);
+    expect(code).toBe(EXIT_CODES.OK);
+    expect(recordedToolCalls.find((c) => c.name === "save_designed_voice")?.args).toEqual({
+      design_id: "des_123",
+      name: "NarratorA",
+    });
+
+    // 4. voices clone passes asset_id + consent: true (uploading local file cleanly)
+    const wavPath = path.join(tmpDir, "sample.wav");
+    await fs.writeFile(wavPath, Buffer.from("RIFF0000WAVEfmt "));
+    cap = captureStdout();
+    code = await runCli(["node", "flowwall", "voices", "clone", "HostVoice", wavPath, "--consent", "--json"]);
+    expect(code).toBe(EXIT_CODES.OK);
+    const cloneCall = recordedToolCalls.find((c) => c.name === "clone_elevenlabs_voice");
+    expect(cloneCall?.args).toEqual({
+      name: "HostVoice",
+      asset_id: "a_0",
+      consent: true,
+    });
+
+    // 5. gen layer-split --direct --out downloads split layers from REST result
+    const splitDir = path.join(tmpDir, "layers");
+    cap = captureStdout();
+    code = await runCli([
+      "node",
+      "flowwall",
+      "gen",
+      "layer-split",
+      "https://example.com/hero.png",
+      "--direct",
+      "--out",
+      splitDir,
+      "--json",
+    ]);
+    expect(code).toBe(EXIT_CODES.OK);
+    const splitJson = JSON.parse(cap.out());
+    expect(splitJson.downloaded).toHaveLength(2);
+
+    // 6. gen upscale --direct --dry-run rejects cleanly instead of spending silently
+    cap = captureStdout();
+    code = await runCli([
+      "node",
+      "flowwall",
+      "gen",
+      "upscale",
+      "https://example.com/clip.mp4",
+      "--direct",
+      "--dry-run",
+      "--json",
+    ]);
+    expect(code).toBe(EXIT_CODES.USAGE);
+    expect(JSON.parse(cap.out()).code).toBe("unsupported_option_combination");
   });
 });

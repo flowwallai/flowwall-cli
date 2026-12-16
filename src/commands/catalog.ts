@@ -44,11 +44,18 @@ export function registerCatalogCommands(program: Command): void {
   skillsCmd
     .command("list")
     .description("List available FlowWall server-hosted skills")
-    .option("--category <category>", "Filter by category (e.g. mcp, guide, system)")
+    .option(
+      "--category <category>",
+      "Filter by category (mcp, system, guide, library, personal, image, video, audio, drama, ads, ugc, storyboard, tools)",
+    )
+    .option("--query <text>", "Filter skills by keyword (English or Chinese)")
     .action(async (opts, cmd: Command) => {
       const ctx = getOutputContext(cmd);
       const mcp = createMcpClient(cmd);
-      const res = await mcp.callTool("list_skills", opts.category ? { category: opts.category } : {});
+      const res = await mcp.callTool("list_skills", {
+        ...(opts.category ? { category: opts.category } : {}),
+        ...(opts.query ? { query: opts.query } : {}),
+      });
       emitResult(ctx, { ok: true, ...res });
     });
 

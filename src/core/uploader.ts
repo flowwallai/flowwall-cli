@@ -332,13 +332,32 @@ export async function uploadLocalAssets(
     const confirmedList = Array.isArray(confirmedResp.assets)
       ? (confirmedResp.assets as Array<Record<string, unknown>>)
       : [];
-    if (Array.isArray(confirmedResp.failed)) {
-      allFailed.push(...(confirmedResp.failed as Array<Record<string, unknown>>));
+    const confirmedFailed = Array.isArray(confirmedResp.failed)
+      ? (confirmedResp.failed as Array<Record<string, unknown>>)
+      : [];
+    if (confirmedFailed.length > 0) {
+      allFailed.push(...confirmedFailed);
     }
 
+    const remainingEntries = new Set(entryByKey.values());
     for (let i = 0; i < confirmedList.length; i++) {
       const asset = confirmedList[i]!;
-      const matchEntry = confirmItems[i] ? entryByKey.get(confirmItems[i]!.staging_key) : undefined;
+      let matchEntry =
+        typeof asset.staging_key === "string" ? entryByKey.get(asset.staging_key) : undefined;
+      if (!matchEntry && typeof asset.filename === "string") {
+        for (const candidate of remainingEntries) {
+          if (path.basename(candidate.actual) === asset.filename) {
+            matchEntry = candidate;
+            break;
+          }
+        }
+      }
+      if (!matchEntry && confirmedFailed.length === 0 && confirmItems[i]) {
+        matchEntry = entryByKey.get(confirmItems[i]!.staging_key);
+      }
+      if (matchEntry) {
+        remainingEntries.delete(matchEntry);
+      }
       // Self-heal once if --auto-prep is enabled and server says fits_model === false
       if (options.autoPrep && options.forModel && asset.fits_model === false && matchEntry) {
         options.onProgress?.(`Auto-preparing ${path.basename(matchEntry.original)} for ${options.forModel}...`);

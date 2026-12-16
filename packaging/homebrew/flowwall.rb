@@ -1,8 +1,9 @@
 class Flowwall < Formula
   desc "Official CLI for FlowWall AI — canvases, batch factory, code animation, and DetailX 4K"
   homepage "https://www.flowwall.ai/cli"
-  url "https://registry.npmjs.org/@flowwall/cli/-/cli-0.1.0.tgz"
-  sha256 "REPLACE_WITH_RELEASE_TARBALL_SHA256"
+  # Tarball & SHA256SUMS.txt are built and attached automatically by .github/workflows/release.yml
+  url "https://github.com/flowwallai/flowwall-cli/releases/download/v0.1.1/flowwall-cli-0.1.1.tgz"
+  sha256 "REPLACE_WITH_GITHUB_RELEASE_TARBALL_SHA256"
   license "MIT"
 
   depends_on "node@20"

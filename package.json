@@ -1,6 +1,6 @@
 {
   "name": "@flowwall/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Official CLI for FlowWall AI — control Flow canvases, reusable templates, 0-credit code animation, multi-track video editing, DetailX 4K upscaling, and batch production pipelines.",
   "keywords": [
     "flowwall",
@@ -40,10 +40,11 @@
   ],
   "scripts": {
     "build": "tsup",
+    "prepare": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "validate": "node scripts/validate_repo.mjs",
-    "prepublishOnly": "npm run typecheck && npm run build && npm test && npm run validate"
+    "pack:release": "npm run typecheck && npm run build && npm test && npm run validate && npm pack"
   },
   "dependencies": {
     "commander": "^13.1.0",

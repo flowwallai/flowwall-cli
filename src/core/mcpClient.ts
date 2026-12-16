@@ -4,7 +4,7 @@ import { resolveAuth, type ResolvedAuth } from "./oauth.js";
 
 declare const __FLOWWALL_CLI_VERSION__: string | undefined;
 export const CLI_VERSION =
-  typeof __FLOWWALL_CLI_VERSION__ !== "undefined" ? __FLOWWALL_CLI_VERSION__ : "0.1.0";
+  typeof __FLOWWALL_CLI_VERSION__ !== "undefined" ? __FLOWWALL_CLI_VERSION__ : "0.1.1";
 
 export interface McpToolInfo {
   name: string;

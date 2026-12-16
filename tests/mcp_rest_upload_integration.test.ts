@@ -18,6 +18,7 @@ describe("MCP, REST SSE, 10-file relay upload & downloader integration", () => {
   let relaySawAuthHeader = false;
   let ticketCounter = 0;
   let failTicketOnce = true;
+  let failConfirmFirstItem = false;
   let rateLimitOnce = true;
   let requestAssetUploadBatchSizes: number[] = [];
 
@@ -29,6 +30,7 @@ describe("MCP, REST SSE, 10-file relay upload & downloader integration", () => {
     relaySawAuthHeader = false;
     ticketCounter = 0;
     failTicketOnce = true;
+    failConfirmFirstItem = false;
     rateLimitOnce = true;
     requestAssetUploadBatchSizes = [];
 
@@ -67,18 +69,34 @@ describe("MCP, REST SSE, 10-file relay upload & downloader integration", () => {
 
           if (name === "confirm_asset_upload") {
             const items = (args.items || []) as Array<{ staging_key: string; filename: string }>;
-            const assets = items.map((it) => ({
-              asset_id: `ast_${it.filename}`,
-              url: `${baseUrl}/cdn/${it.filename}`,
-              type: "image",
-              filename: it.filename,
-            }));
+            const assets: Array<Record<string, unknown>> = [];
+            const failed: Array<Record<string, unknown>> = [];
+            items.forEach((it, idx) => {
+              if (failConfirmFirstItem && idx === 0) {
+                failed.push({ staging_key: it.staging_key, reason: "corrupt file" });
+                return;
+              }
+              assets.push({
+                asset_id: `ast_${it.filename}`,
+                url: `${baseUrl}/cdn/${it.filename}`,
+                type: "image",
+                filename: it.filename,
+                staging_key: it.staging_key,
+              });
+            });
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end(
               JSON.stringify({
                 jsonrpc: "2.0",
                 id: rpc.id,
-                result: { content: [{ type: "text", text: JSON.stringify({ assets, count: assets.length }) }] },
+                result: {
+                  content: [
+                    {
+                      type: "text",
+                      text: JSON.stringify({ assets, count: assets.length, ...(failed.length ? { failed } : {}) }),
+                    },
+                  ],
+                },
               }),
             );
             return;
@@ -226,5 +244,22 @@ describe("MCP, REST SSE, 10-file relay upload & downloader integration", () => {
     process.env.FLOWWALL_API_KEY = "fwa_oauth_token_only";
     const rest = new FlowWallRestClient({ baseUrl });
     await expect(rest.getAccount()).rejects.toMatchObject({ exitCode: EXIT_CODES.AUTH });
+  });
+
+  it("pairs confirmed assets by staging_key when confirm_asset_upload partially fails", async () => {
+    failTicketOnce = false;
+    failConfirmFirstItem = true;
+    const f1 = path.join(tmpDir, "bad_first.png");
+    const f2 = path.join(tmpDir, "good_second.png");
+    await fs.writeFile(f1, Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]));
+    await fs.writeFile(f2, Buffer.from([0x89, 0x50, 0x4e, 0x47, 2]));
+
+    const mcp = new FlowWallMcpClient({ baseUrl });
+    const uploaded = await uploadLocalAssets(mcp, [f1, f2], { concurrency: 2 });
+
+    expect(uploaded.failed).toHaveLength(1);
+    expect(uploaded.assets).toHaveLength(1);
+    expect(uploaded.assets[0]?.original_path).toBe(f2);
+    expect(uploaded.assets[0]?.filename).toBe("good_second.png");
   });
 });

@@ -29,15 +29,20 @@ Most AI media CLIs stop at single-shot image or video prompts. **FlowWall CLI (`
 
 ## Installation
 
-Requires **Node.js 20+**.
+Requires **Node.js 20+** (distributed directly via GitHub — no npm registry account or token required).
 
 ```bash
-# Global install (exposes both `flowwall` and `fw`)
-npm install -g @flowwall/cli
+# Install directly from GitHub (exposes both `flowwall` and `fw`)
+npm install -g github:flowwallai/flowwall-cli
+
+# Or install the prebuilt GitHub Release tarball (no local TypeScript build)
+npm install -g https://github.com/flowwallai/flowwall-cli/releases/latest/download/flowwall-cli.tgz
 
 # Or run directly without global install
-npx @flowwall/cli --help
+npx --yes github:flowwallai/flowwall-cli --help
 ```
+
+Pin a specific release tag anytime with `npm install -g github:flowwallai/flowwall-cli#v0.1.1` (verified checksums are published in `SHA256SUMS.txt` on every GitHub Release).
 
 Optional local media tools: install `ffmpeg` and `ffprobe` on `PATH` for `flowwall media prep` and `flowwall finish`.
 

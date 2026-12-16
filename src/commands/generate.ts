@@ -271,6 +271,27 @@ export function registerGenerateAndUtilityCommands(program: Command): void {
       );
 
       if (opts.direct) {
+        if (opts.dryRun || Number.isFinite(opts.maxCredits)) {
+          throw new CliError(
+            "Direct Public REST upscale (--direct) does not support --dry-run or --max-credits pre-flight estimation. Omit --direct to estimate cost via the Flow canvas route.",
+            {
+              code: "unsupported_option_combination",
+              exitCode: EXIT_CODES.USAGE,
+            },
+          );
+        }
+        if (!opts.yes) {
+          const ok = await confirmPrompt(
+            `Submit DetailX upscale via Public REST API (/api/v1/videos/upscale, resolution: ${opts.resolution || "4K"})?`,
+            ctx,
+          );
+          if (!ok) {
+            throw new CliError("Direct upscale cancelled. Pass --yes to confirm non-interactive execution.", {
+              code: "confirmation_required",
+              exitCode: EXIT_CODES.USAGE,
+            });
+          }
+        }
         const payload: Record<string, unknown> = {
           video_url: videoUrl,
           ...(opts.model ? { model: opts.model } : {}),
@@ -421,7 +442,18 @@ export function registerGenerateAndUtilityCommands(program: Command): void {
         }
         const genId = String(submitted.id || submitted.generation_id || "");
         const done = await pollGenerationUntilDone(mcp, genId, { restClient: rest, preferRest: true });
-        emitResult(ctx, { ok: true, ...done });
+        const layerUrls = Array.isArray(done.urls)
+          ? (done.urls as string[]).filter((u) => typeof u === "string" && u.length > 0)
+          : Array.isArray(done.data)
+            ? (done.data as Array<Record<string, unknown>>)
+                .map((item) => (typeof item.url === "string" ? item.url : ""))
+                .filter(Boolean)
+            : [];
+        const downloaded =
+          opts.out && layerUrls.length > 0
+            ? await saveOutputUrls(layerUrls, opts.out, genId, ".png", Boolean(opts.overwrite))
+            : undefined;
+        emitResult(ctx, { ok: true, ...done, ...(downloaded ? { downloaded } : {}) });
         return;
       }
 
@@ -675,23 +707,71 @@ export function registerGenerateAndUtilityCommands(program: Command): void {
 
   voicesCmd
     .command("design")
-    .description("Design a custom voice via JSON spec or prompt")
-    .requiredOption("--prompt <description>", "Voice characteristics prompt")
-    .option("--text <sample>", "Sample text to preview")
+    .description("Design a custom voice via description and preview text (returns design_id to poll & save)")
+    .requiredOption("--prompt <description>", "Voice characteristics description (20-1000 chars)")
+    .option("--preview-text <sample>", "Sample text to synthesize for preview (100-1000 chars, required)")
+    .option("--text <sample>", "Alias for --preview-text")
     .action(async (opts, cmd: Command) => {
       const ctx = getOutputContext(cmd);
       const mcp = createMcpClient(cmd);
+      const previewText = String(opts.previewText || opts.text || "").trim();
+      if (!previewText) {
+        throw new CliError(
+          "Voice design requires --preview-text <sample> (100-1000 characters, alias: --text).",
+          {
+            code: "missing_preview_text",
+            exitCode: EXIT_CODES.USAGE,
+          },
+        );
+      }
       const res = await mcp.callTool("design_elevenlabs_voice", {
         voice_description: opts.prompt,
-        ...(opts.text ? { text: opts.text } : {}),
+        preview_text: previewText,
       });
       emitResult(ctx, { ok: true, ...res });
     });
 
   voicesCmd
-    .command("clone <name> <audio_url_or_path>")
-    .description("Clone a voice from a local audio file or URL (requires --consent)")
+    .command("design-status <design_id>")
+    .description("Poll preview status and audio URLs for a custom voice design")
+    .action(async (designId: string, _opts, cmd: Command) => {
+      const ctx = getOutputContext(cmd);
+      const mcp = createMcpClient(cmd);
+      const res = await mcp.callTool("get_voice_design_status", { design_id: designId });
+      emitResult(ctx, { ok: true, ...res });
+    });
+
+  voicesCmd
+    .command("save <design_id>")
+    .description("Save a previewed custom voice design into your account voice slots")
+    .requiredOption("--name <name>", "Display name for the saved voice")
+    .option("--description <text>", "Optional voice notes")
+    .option("--language <lang>", "Optional language code")
+    .option("--gender <gender>", "Optional gender tag")
+    .option("--replace-slot <n>", "Slot index to replace when voice slots are full", (v) => Number(v))
+    .action(async (designId: string, opts, cmd: Command) => {
+      const ctx = getOutputContext(cmd);
+      const mcp = createMcpClient(cmd);
+      const res = await mcp.callTool("save_designed_voice", {
+        design_id: designId,
+        name: opts.name,
+        ...(opts.description ? { description: opts.description } : {}),
+        ...(opts.language ? { language: opts.language } : {}),
+        ...(opts.gender ? { gender: opts.gender } : {}),
+        ...(Number.isFinite(opts.replaceSlot) ? { replace_slot: opts.replaceSlot } : {}),
+      });
+      emitResult(ctx, { ok: true, ...res });
+    });
+
+  voicesCmd
+    .command("clone <name> <audio_path_url_or_asset_id>")
+    .description("Clone a voice from a local audio file, public HTTPS URL, or uploaded asset_id (requires --consent)")
     .option("--consent", "Confirm you hold rights/consent from the speaker")
+    .option("--description <text>", "Optional voice description")
+    .option("--language <lang>", "Optional language code")
+    .option("--gender <gender>", "Optional gender tag")
+    .option("--remove-background-noise", "Apply background noise removal before cloning")
+    .option("--replace-slot <n>", "Slot index to overwrite when voice slots are full", (v) => Number(v))
     .action(async (name: string, audioInput: string, opts, cmd: Command) => {
       const ctx = getOutputContext(cmd);
       const mcp = createMcpClient(cmd);
@@ -701,11 +781,61 @@ export function registerGenerateAndUtilityCommands(program: Command): void {
           exitCode: EXIT_CODES.USAGE,
         });
       }
-      const audioUrl = await resolveSingleMediaRef(mcp, audioInput, undefined, (m) => logProgress(ctx, m));
+
+      let assetId: string;
+      if (isRemoteUrl(audioInput)) {
+        logProgress(ctx, `Importing remote audio URL for voice clone...`);
+        const imported = await mcp.callTool("import_asset", { url: audioInput });
+        assetId = String(imported.asset_id || "");
+      } else {
+        const abs = path.resolve(audioInput);
+        let isLocalFile = false;
+        try {
+          isLocalFile = (await fs.stat(abs)).isFile();
+        } catch {
+          isLocalFile = false;
+        }
+        if (isLocalFile) {
+          const uploaded = await uploadLocalAssets(mcp, [abs], {
+            autoPrep: true,
+            onProgress: (m) => logProgress(ctx, m),
+          });
+          if (uploaded.failed.length > 0 || !uploaded.assets[0]?.asset_id) {
+            throw new CliError(
+              `Failed to upload audio file for cloning: ${JSON.stringify(uploaded.failed[0] || {})}`,
+              {
+                code: "reference_upload_failed",
+                exitCode: EXIT_CODES.TASK_FAILED,
+              },
+            );
+          }
+          assetId = uploaded.assets[0].asset_id;
+        } else if (/[\\/]/.test(audioInput) || /\.(mp3|wav|m4a|ogg|flac|aac|mp4|mov)$/i.test(audioInput)) {
+          throw new CliError(`Local audio file not found: ${audioInput}`, {
+            code: "file_not_found",
+            exitCode: EXIT_CODES.USAGE,
+          });
+        } else {
+          assetId = audioInput.trim();
+        }
+      }
+
+      if (!assetId) {
+        throw new CliError("Could not resolve an uploaded asset_id for voice cloning.", {
+          code: "missing_asset_id",
+          exitCode: EXIT_CODES.TASK_FAILED,
+        });
+      }
+
       const res = await mcp.callTool("clone_elevenlabs_voice", {
         name,
-        audio_url: audioUrl,
-        consent_confirmed: true,
+        asset_id: assetId,
+        consent: true,
+        ...(opts.description ? { description: opts.description } : {}),
+        ...(opts.language ? { language: opts.language } : {}),
+        ...(opts.gender ? { gender: opts.gender } : {}),
+        ...(opts.removeBackgroundNoise ? { remove_background_noise: true } : {}),
+        ...(Number.isFinite(opts.replaceSlot) ? { replace_slot: opts.replaceSlot } : {}),
       });
       emitResult(ctx, { ok: true, ...res });
     });

@@ -122,7 +122,7 @@ export function registerCanvasAndTemplateCommands(program: Command): void {
       const mcp = createMcpClient(cmd);
       const res = await mcp.callTool("get_canvas", {
         flow_id: flowId,
-        ...(opts.full ? { verbose: true } : {}),
+        ...(opts.full ? { detail: "full" } : {}),
       });
       emitResult(ctx, { ok: true, ...res });
     });
