@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Offline repository validator & public sanitization gate for flowwallai/cli.
+ * Offline repository validator & public sanitization gate for flowwallai/flowwall-cli.
  * Checks:
  *   1. SemVer parity across VERSION and package.json.
  *   2. Zero leaked internal identifiers, private IPs, personal handles, or hardcoded positive credit prices.

@@ -14,7 +14,7 @@ Do **not** report security vulnerabilities, credential leaks, or exploit proofs-
 
 Instead, please report them privately via:
 
-1. A private **GitHub Security Advisory** on `flowwallai/cli`.
+1. A private **GitHub Security Advisory** on `flowwallai/flowwall-cli`.
 2. Email to `security@flowwall.ai`.
 
 ## Credential Storage & Transmission Hygiene

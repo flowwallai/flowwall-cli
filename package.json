@@ -16,11 +16,11 @@
   ],
   "homepage": "https://www.flowwall.ai/cli",
   "bugs": {
-    "url": "https://github.com/flowwallai/cli/issues"
+    "url": "https://github.com/flowwallai/flowwall-cli/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/flowwallai/cli.git"
+    "url": "git+https://github.com/flowwallai/flowwall-cli.git"
   },
   "license": "MIT",
   "author": "FlowWall AI <support@flowwall.ai>",
