@@ -1,0 +1,58 @@
+{
+  "name": "@flowwall/cli",
+  "version": "0.1.0",
+  "description": "Official CLI for FlowWall AI — control Flow canvases, reusable templates, 0-credit code animation, multi-track video editing, DetailX 4K upscaling, and batch production pipelines.",
+  "keywords": [
+    "flowwall",
+    "flowwall-ai",
+    "ai-video",
+    "video-generation",
+    "detailx",
+    "mcp",
+    "cli",
+    "ai-agent",
+    "seedance",
+    "kling"
+  ],
+  "homepage": "https://www.flowwall.ai/cli",
+  "bugs": {
+    "url": "https://github.com/flowwallai/cli/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flowwallai/cli.git"
+  },
+  "license": "MIT",
+  "author": "FlowWall AI <support@flowwall.ai>",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "flowwall": "./dist/cli.js",
+    "fw": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "validate": "node scripts/validate_repo.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test && npm run validate"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsup": "^8.3.6",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.4"
+  }
+}
