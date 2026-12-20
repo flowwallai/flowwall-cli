@@ -2,6 +2,11 @@
 
 All notable changes to `@flowwall/cli` are documented in this file.
 
+## [0.1.2] - 2026-12-20
+
+### Changed
+- **Batch Pacing & Rate-Limit Resilience**: Wrapped batch `import_asset` and `add_nodes` loops in `callMcpWithRateLimitRetry` with automatic `retry_after` backoff, added inter-chunk pacing pauses (`--chunk-delay`, default `1800ms`) and gentle multi-row canvas placement spacing, and raised the default batch status polling interval to `8s` to reduce server load during large production runs.
+
 ## [0.1.1] - 2026-12-16
 
 ### Changed

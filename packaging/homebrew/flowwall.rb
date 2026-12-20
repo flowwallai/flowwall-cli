@@ -2,7 +2,7 @@ class Flowwall < Formula
   desc "Official CLI for FlowWall AI — canvases, batch factory, code animation, and DetailX 4K"
   homepage "https://www.flowwall.ai/cli"
   # Tarball & SHA256SUMS.txt are built and attached automatically by .github/workflows/release.yml
-  url "https://github.com/flowwallai/flowwall-cli/releases/download/v0.1.1/flowwall-cli-0.1.1.tgz"
+  url "https://github.com/flowwallai/flowwall-cli/releases/download/v0.1.2/flowwall-cli-0.1.2.tgz"
   sha256 "REPLACE_WITH_GITHUB_RELEASE_TARBALL_SHA256"
   license "MIT"
 

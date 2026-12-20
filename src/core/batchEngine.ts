@@ -4,7 +4,7 @@ import { CliError } from "./errors.js";
 import { EXIT_CODES } from "./exitCodes.js";
 import { downloadMany, inferExtensionFromUrl } from "./downloader.js";
 import type { FlowWallMcpClient } from "./mcpClient.js";
-import { callMcpWithRateLimitRetry, pollRunUntilDone } from "./polling.js";
+import { callMcpWithRateLimitRetry, pollRunUntilDone, sleep } from "./polling.js";
 import { uploadLocalAssets } from "./uploader.js";
 
 export const VALID_BATCH_STATUSES = [
@@ -410,11 +410,12 @@ async function resolveAndUploadRowAssets(
   manifest: BatchManifest,
   manifestDir: string,
   targetRows: BatchRow[],
-  options: { forModel?: string; autoPrep?: boolean; onLog?: (msg: string) => void },
+  options: { forModel?: string; autoPrep?: boolean; itemDelayMs?: number; onLog?: (msg: string) => void },
 ): Promise<boolean> {
   let dirty = false;
   const localFilesToUpload = new Map<string, string>(); // absPath -> cacheKey
 
+  let urlImportCount = 0;
   for (const row of targetRows) {
     for (const [key, val] of Object.entries(row.inputs)) {
       if (!val || !isMediaInputCandidate(key, val)) continue;
@@ -425,11 +426,20 @@ async function resolveAndUploadRowAssets(
           row.uploaded_assets[key] = manifest.assets_cache[val]!;
           dirty = true;
         } else {
+          if (urlImportCount >= 2 && (options.itemDelayMs ?? 1500) > 0) {
+            await sleep(options.itemDelayMs ?? 1500);
+          }
           options.onLog?.(`Importing URL asset for ${row.row_id}.${key}...`);
-          const imported = await mcp.callTool("import_asset", {
-            url: val,
-            ...(options.forModel ? { for_model: options.forModel } : {}),
-          });
+          const imported = await callMcpWithRateLimitRetry(
+            mcp,
+            "import_asset",
+            {
+              url: val,
+              ...(options.forModel ? { for_model: options.forModel } : {}),
+            },
+            { onRetry: (msg) => options.onLog?.(msg) },
+          );
+          urlImportCount++;
           const importedUrl = String(imported.url || val);
           manifest.assets_cache[val] = importedUrl;
           row.uploaded_assets[key] = importedUrl;
@@ -579,6 +589,8 @@ export interface BatchExecuteOptions {
   autoPrep?: boolean;
   downloadDir?: string;
   pollIntervalMs?: number;
+  chunkDelayMs?: number;
+  mutationDelayMs?: number;
   timeoutMs?: number;
   onLog?: (msg: string) => void;
   confirmPaidRun?: (estimatedCredits: number, balance: number, laneCount: number) => Promise<boolean>;
@@ -665,6 +677,7 @@ export async function executeOrResumeBatch(
   const uploadDirty = await resolveAndUploadRowAssets(mcp, manifest, manifestDir, candidates, {
     forModel: options.defaultModel,
     autoPrep: options.autoPrep,
+    itemDelayMs: options.chunkDelayMs,
     onLog: options.onLog,
   });
   if (uploadDirty) {
@@ -701,6 +714,8 @@ export async function executeOrResumeBatch(
       }
     }
 
+    const mutationDelayMs = Math.max(0, options.mutationDelayMs ?? 350);
+    let placedCount = 0;
     for (const row of rowsNeedingPlacement) {
       const nodes: Array<Record<string, unknown>> = [];
       const edges: Array<Record<string, unknown>> = [];
@@ -806,12 +821,21 @@ export async function executeOrResumeBatch(
         }
       }
 
-      const added = await mcp.callTool("add_nodes", {
-        flow_id: batchFlowId,
-        nodes,
-        edges,
-        share_prompts: false,
-      });
+      if (placedCount >= 4 && mutationDelayMs > 0) {
+        await sleep(mutationDelayMs);
+      }
+      const added = await callMcpWithRateLimitRetry(
+        mcp,
+        "add_nodes",
+        {
+          flow_id: batchFlowId,
+          nodes,
+          edges,
+          share_prompts: false,
+        },
+        { onRetry: (msg) => options.onLog?.(msg) },
+      );
+      placedCount++;
       const createdNodes = Array.isArray(added.nodes) ? (added.nodes as Array<Record<string, unknown>>) : [];
       const createdIds = createdNodes.map((n) => String(n.id || n.node_id || "")).filter(Boolean);
       const runnableIds = createdNodes
@@ -901,12 +925,18 @@ export async function executeOrResumeBatch(
     }
   }
 
-  // 7) Concurrency-safe chunked dispatch
+  // 7) Paced & concurrency-safe chunked dispatch
   const chunkSize = Math.max(1, Math.min(options.chunkSize ?? 5, 8));
+  const chunkDelayMs = Math.max(0, options.chunkDelayMs ?? 1800);
   for (let start = 0; start < candidates.length; start += chunkSize) {
     const chunkRows = candidates.slice(start, start + chunkSize);
     const chunkNodeIds = chunkRows.flatMap((r) => r.target_node_ids).filter(Boolean);
     if (chunkNodeIds.length === 0) continue;
+
+    if (start > 0 && chunkDelayMs > 0) {
+      options.onLog?.(`Pacing pause (${(chunkDelayMs / 1000).toFixed(1)}s) before next batch chunk...`);
+      await sleep(chunkDelayMs);
+    }
 
     options.onLog?.(`Dispatching batch chunk (${chunkRows.length} row(s))...`);
     const runResp = await callMcpWithRateLimitRetry(

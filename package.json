@@ -1,6 +1,6 @@
 {
   "name": "@flowwall/cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Official CLI for FlowWall AI — control Flow canvases, reusable templates, 0-credit code animation, multi-track video editing, DetailX 4K upscaling, and batch production pipelines.",
   "keywords": [
     "flowwall",

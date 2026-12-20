@@ -116,7 +116,8 @@ export function registerBatchAndFinishCommands(program: Command): void {
     .option("--auto-prep", "Automatically prepare oversized media files into .flowwall-tmp/")
     .option("--retry-failed", "Include failed rows in this run")
     .option("--out <dir>", "Automatically download completed deliverables into this directory")
-    .option("--poll-interval <sec>", "Polling interval in seconds", (v) => Number(v), 5)
+    .option("--poll-interval <sec>", "Polling interval in seconds", (v) => Number(v), 8)
+    .option("--chunk-delay <ms>", "Inter-chunk pacing pause in milliseconds", (v) => Number(v), 1800)
     .option("--timeout <sec>", "Per-chunk timeout in seconds", (v) => Number(v), 900)
     .action(async (manifestPath: string, opts, cmd: Command) => {
       const ctx = getOutputContext(cmd);
@@ -137,7 +138,8 @@ export function registerBatchAndFinishCommands(program: Command): void {
         autoPrep: Boolean(opts.autoPrep),
         retryFailed: Boolean(opts.retryFailed),
         downloadDir: opts.out,
-        pollIntervalMs: Math.max(1, Number(opts.pollInterval || 5)) * 1000,
+        pollIntervalMs: Math.max(1, Number(opts.pollInterval || 8)) * 1000,
+        chunkDelayMs: Math.max(0, Number(opts.chunkDelay ?? 1800)),
         timeoutMs: Math.max(10, Number(opts.timeout || 900)) * 1000,
         onLog: (m) => logProgress(ctx, m),
         confirmPaidRun: async (est, bal, count) =>
@@ -159,7 +161,8 @@ export function registerBatchAndFinishCommands(program: Command): void {
         manifestPath,
         resumeOnly: true,
         downloadDir: opts.out,
-        pollIntervalMs: Math.max(1, Number(opts.pollInterval || 5)) * 1000,
+        pollIntervalMs: Math.max(1, Number(opts.pollInterval || 8)) * 1000,
+        chunkDelayMs: Math.max(0, Number(opts.chunkDelay ?? 1800)),
         timeoutMs: Math.max(10, Number(opts.timeout || 900)) * 1000,
         onLog: (m) => logProgress(ctx, m),
       });

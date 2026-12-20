@@ -73,7 +73,7 @@ export async function pollRunUntilDone(
     onPoll?: (status: Record<string, unknown>) => void;
   } = {},
 ): Promise<Record<string, unknown>> {
-  const intervalMs = options.pollIntervalMs ?? 5000;
+  const intervalMs = options.pollIntervalMs ?? 8000;
   const deadline = Date.now() + (options.timeoutMs ?? 600_000);
 
   while (true) {
@@ -106,7 +106,7 @@ export async function pollGenerationUntilDone(
     onPoll?: (status: Record<string, unknown>) => void;
   } = {},
 ): Promise<Record<string, unknown>> {
-  const intervalMs = options.pollIntervalMs ?? 5000;
+  const intervalMs = options.pollIntervalMs ?? 8000;
   const deadline = Date.now() + (options.timeoutMs ?? 600_000);
 
   while (true) {

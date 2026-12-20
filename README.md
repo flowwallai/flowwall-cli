@@ -42,7 +42,7 @@ npm install -g https://github.com/flowwallai/flowwall-cli/releases/latest/downlo
 npx --yes github:flowwallai/flowwall-cli --help
 ```
 
-Pin a specific release tag anytime with `npm install -g github:flowwallai/flowwall-cli#v0.1.1` (verified checksums are published in `SHA256SUMS.txt` on every GitHub Release).
+Pin a specific release tag anytime with `npm install -g github:flowwallai/flowwall-cli#v0.1.2` (verified checksums are published in `SHA256SUMS.txt` on every GitHub Release).
 
 Optional local media tools: install `ffmpeg` and `ffprobe` on `PATH` for `flowwall media prep` and `flowwall finish`.
 
